@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
+from ..data.benchmarks import benchmark_returns
 from ..finance.execution import ASK_P, ASK_V, BID_P, BID_V, fill_shares, target_shares_from_capital
 from ..finance.fees import FeeSchedule
 from ..timeutil import TZ_NAME, now_vn
@@ -118,17 +119,35 @@ def random_baseline(returns: np.ndarray, n_pick: int, draws: int, seed: int = 42
     return np.array([rng.choice(r, size=n_pick, replace=False).mean() for _ in range(draws)])
 
 
-def _exit_time(dates: list[str], entry_ts: pd.Timestamp, horizon: int) -> pd.Timestamp | None:
+T_PLUS_2_5_EXIT = "13:30:00"   # T+2.5: thoát tại snapshot đầu tiên sau 13:30 của phiên T+2
+
+
+def _exit_time(dates: list[str], entry_ts: pd.Timestamp, horizon: float) -> pd.Timestamp | None:
+    """Thời điểm thoát lệnh.
+
+    horizon = 1, 2, ... : cùng giờ vào lệnh ở phiên T+h.
+    horizon = 2.5       : phiên T+2, tại 13:30 (sau khi hết chu kỳ thanh toán T+2).
+    """
     d0 = entry_ts.strftime("%Y-%m-%d")
     later = [d for d in dates if d > d0]
-    if len(later) < horizon:
+    h = float(horizon)
+    if abs(h - 2.5) < 1e-9:
+        if len(later) < 2:
+            return None
+        return pd.Timestamp(f"{later[1]} {T_PLUS_2_5_EXIT}", tz=TZ_NAME)
+    n = int(h)
+    if n < 1 or len(later) < n:
         return None
-    d1 = later[horizon - 1]
+    d1 = later[n - 1]
     return pd.Timestamp(f"{d1} {entry_ts.strftime('%H:%M:%S')}", tz=TZ_NAME)
 
 
-def evaluate_run(picks: pd.DataFrame, snaps: pd.DataFrame, cfg: dict, horizon: int = 1) -> dict:
-    """Đánh giá một lần chốt (picks của cùng run_id)."""
+def evaluate_run(picks: pd.DataFrame, snaps: pd.DataFrame, cfg: dict, horizon: float = 1,
+                 benchmarks: pd.DataFrame | None = None) -> dict:
+    """Đánh giá một lần chốt (picks của cùng run_id).
+
+    `benchmarks` (tùy chọn) là DataFrame symbol/trade_date/close để so sánh với chỉ số.
+    """
     ft, ex = cfg["forward_test"], cfg["execution"]
     fees = FeeSchedule.from_config(cfg)
     as_of = pd.Timestamp(picks["as_of"].iloc[0])
@@ -154,7 +173,7 @@ def evaluate_run(picks: pd.DataFrame, snaps: pd.DataFrame, cfg: dict, horizon: i
                            int(ft["seed"]))
     ic = (spearmanr(ok["net_score"], ok["gross_mid_return"]).statistic if len(ok) >= 5 else float("nan"))
     mean_pick = float(picks_ok["net_return"].mean()) if len(picks_ok) else float("nan")
-    return {
+    out = {
         "status": "OK", "run_id": run_id_for(as_of), "horizon": horizon, "n_eligible": int(len(ok)),
         "n_picks": int(len(picks_ok)), "mean_net_pick": mean_pick,
         "mean_net_eligible": float(ok["net_return"].mean()),
@@ -164,6 +183,18 @@ def evaluate_run(picks: pd.DataFrame, snaps: pd.DataFrame, cfg: dict, horizon: i
         "random_pctile": float((base < mean_pick).mean()) if len(base) and np.isfinite(mean_pick) else float("nan"),
         "trades": tr,
     }
+    want = list((cfg.get("forward_test") or {}).get("benchmarks") or [])
+    if benchmarks is not None and want and np.isfinite(mean_pick):
+        rets = benchmark_returns(benchmarks, t_entry.strftime("%Y-%m-%d"),
+                                 t_exit.strftime("%Y-%m-%d"), want)
+        rows_b = [{"symbol": sym, "return": ret, "excess_vs_benchmark": mean_pick - ret}
+                  for sym, ret in rets.items()]
+        out["benchmarks"] = rows_b
+        if rows_b:
+            out["benchmark_symbol"] = rows_b[0]["symbol"]
+            out["benchmark_return"] = rows_b[0]["return"]
+            out["excess_vs_benchmark"] = rows_b[0]["excess_vs_benchmark"]
+    return out
 
 
 def summarize_runs(results: list[dict], cfg: dict) -> dict:
@@ -174,7 +205,12 @@ def summarize_runs(results: list[dict], cfg: dict) -> dict:
     ex = np.array([r["excess_vs_eligible"] for r in ok])
     ft = cfg["forward_test"]
     lo, hi = bootstrap_ci(ex, int(ft["bootstrap_draws"]), int(ft["seed"]))
+    bench: dict[str, list[float]] = {}
+    for r in ok:
+        for b in r.get("benchmarks", []):
+            bench.setdefault(b["symbol"], []).append(float(b["excess_vs_benchmark"]))
     return {"n_runs": len(ok), "mean_excess": float(np.nanmean(ex)), "ci95": (lo, hi),
             "mean_ic": float(np.nanmean([r["rank_ic"] for r in ok])),
             "mean_hit": float(np.nanmean([r["hit_rate_pick"] for r in ok])),
+            "benchmark_excess": {k: float(np.nanmean(v)) for k, v in bench.items()},
             "caveat": "Mẫu nhỏ: khoảng tin cậy rộng; không kết luận có ý nghĩa thống kê hay có lợi nhuận."}

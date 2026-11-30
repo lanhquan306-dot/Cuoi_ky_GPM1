@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 from datetime import date, datetime, time
+from datetime import date as _date, time as _time
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ if str(SRC) not in sys.path:
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -28,8 +29,11 @@ from execscreen.analytics.forward_test import (
 )
 from execscreen.analytics.pipeline import calibrate_thresholds, run_screen
 from execscreen.analytics.scoring import GATE_LABELS, explain_row
+from execscreen.analytics.sensitivity import capacity_curve
 from execscreen.app import charts
+from execscreen.app.ui_labels import human_error
 from execscreen.config import ROOT, db_path, load_config, load_dotenv_if_present
+from execscreen.data.benchmarks import load_benchmarks
 from execscreen.data.mock import business_days, generate_mock_history
 from execscreen.data.storage import Store
 from execscreen.finance.execution import ASK_P, ASK_V, BID_P, BID_V, cost_table, walk_book
@@ -62,13 +66,41 @@ def _db_signature(path: Path) -> float:
     )
 
 
+def _real_source(store: Store) -> str | None:
+    """Chỉ đọc NEO khi có dữ liệu thật; DB demo thuần mock vẫn đọc mock để giao diện có dữ liệu."""
+    return "neo" if "neo" in store.sources() else None
+
+
 def load_snaps(db: str, signature: float) -> pd.DataFrame:
     del signature
     store = Store(db)
     try:
-        return store.read_snapshots()
+        return store.read_snapshots(source=_real_source(store))
     finally:
         store.close()
+
+
+def _collector_view(status: dict) -> dict:
+    """Làm sạch nhịp tim bộ thu thập để hiển thị: bỏ khóa cũ (note), dịch mã lỗi, làm tròn thời gian thử lại."""
+    view: dict[str, Any] = {}
+    conn = status.get("connected")
+    if conn is not None:
+        view["connected"] = conn
+    err = status.get("last_error") or status.get("error") or ""
+    if err:
+        view["last_error"] = human_error(err)
+    retry = status.get("retry_in")
+    if retry not in (None, ""):
+        try:
+            view["retry_in"] = f"{float(retry):.1f} giây"
+        except (TypeError, ValueError):
+            pass
+    for key in ("source", "received", "accepted", "rejected", "msgs", "last_msg_ts",
+                "avg_latency_ms", "packet_drop_rate", "parse_errors", "reconnects"):
+        val = status.get(key)
+        if val not in (None, ""):
+            view[key] = val
+    return view
 
 
 def load_universe() -> pd.DataFrame:
@@ -110,6 +142,58 @@ def _table(frame: pd.DataFrame) -> dict[str, Any]:
         "columns": [str(column) for column in frame.columns],
         "rows": [[_display(value) for value in row] for row in frame.itertuples(index=False, name=None)],
     }
+
+
+def _json_safe(value: Any) -> Any:
+    """Chuyển numpy/NaN sang kiểu JSON hợp lệ (NaN -> null)."""
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        value = float(value)
+    if isinstance(value, float):
+        return None if (np.isnan(value) or np.isinf(value)) else value
+    return value
+
+
+def _horizon_value(raw: Any, default: float = 1.0) -> float:
+    if raw in (None, ""):
+        return default
+    text = str(raw)
+    if text not in ("1", "2.5"):
+        raise ValueError("Chu kỳ đánh giá chỉ nhận T+1 (1) hoặc T+2.5 (2.5).")
+    return float(text)
+
+
+def _forward_items(all_picks: pd.DataFrame, snaps: pd.DataFrame, cfg: dict, horizon: float,
+                   benchmarks: pd.DataFrame | None) -> list[dict]:
+    items = []
+    for run_id, run_picks in all_picks.groupby("run_id"):
+        result = evaluate_run(run_picks, snaps, cfg, horizon, benchmarks=benchmarks)
+        item = {"run_id": run_id, **result}
+        if result.get("status") == "OK":
+            item["chart"] = _json_figure(charts.forward_bar(result["trades"]))
+        items.append(item)
+    return items
+
+
+def _forward_public(items: list[dict]) -> list[dict]:
+    return [{k: v for k, v in item.items() if k != "trades"} for item in items]
+
+
+CAPACITY_CAPITALS = (100e6, 1e9, 5e9)
+CAPACITY_TOP_N = 10
+
+
+def _capital_label(value: float) -> str:
+    if value >= 1e9:
+        return f"{value / 1e9:g} tỷ"
+    return f"{value / 1e6:g} triệu"
 
 
 def _base_context(request: Request, **values: Any) -> dict[str, Any]:
@@ -211,6 +295,11 @@ async def home(request: Request) -> HTMLResponse:
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"Tham số không hợp lệ: {exc}") from exc
     message = config_message or message
+    try:
+        forward_horizon = _horizon_value(form.get("horizon", cfg["forward_test"]["horizons_sessions"][0]))
+    except ValueError as exc:
+        forward_horizon = 1.0
+        message = str(exc)
     sources = sorted(snaps["source"].dropna().unique().tolist())
     dates = sorted(snaps["trade_date"].dropna().astype(str).unique().tolist())
     selected_date = str(form.get("date", dates[-1]))
@@ -266,9 +355,10 @@ async def home(request: Request) -> HTMLResponse:
         status = status_store.get_status()
         quality = status_store.read_quality()
         all_picks = load_picks(status_store.conn)
+        benchmarks = load_benchmarks(status_store, cfg.get("forward_test", {}).get("benchmarks"))
     finally:
         status_store.close()
-    collector_status = status
+    collector_status = _collector_view(status)
 
     if action == "freeze":
         store = Store(db)
@@ -354,6 +444,12 @@ async def home(request: Request) -> HTMLResponse:
             ("VWAP khớp", _display(result.vwap)),
             ("Trạng thái", "Vượt độ sâu 3 mức" if result.beyond_depth else result.status),
         ]
+        for label, col in (("Chi phí vòng P50 (bps)", "cost_p50_bps"),
+                           ("Chi phí vòng P90 (bps)", "cost_p90_bps")):
+            val = row.get(col)
+            if val is not None and pd.notna(val):
+                vnd = (capital / 1e6) * float(val) / 10000.0
+                detail["metrics"].append((label, f"{float(val):,.2f} bps ≈ {vnd:,.2f} triệu VND"))
         taken = []
         remaining = result.filled_shares
         for _, volume in levels:
@@ -384,19 +480,7 @@ async def home(request: Request) -> HTMLResponse:
             )
         )
 
-    forward_results = []
-    if not all_picks.empty:
-        for run_id, run_picks in all_picks.groupby("run_id"):
-            result = evaluate_run(
-                run_picks,
-                snaps,
-                cfg,
-                horizon=int(cfg["forward_test"]["horizons_sessions"][0]),
-            )
-            item = {"run_id": run_id, **result}
-            if result.get("status") == "OK":
-                item["chart"] = _json_figure(charts.forward_bar(result["trades"]))
-            forward_results.append(item)
+    forward_results = _forward_items(all_picks, snaps, cfg, forward_horizon, benchmarks) if not all_picks.empty else []
     summary = summarize_runs(forward_results, cfg)
 
     coverage = (
@@ -404,6 +488,11 @@ async def home(request: Request) -> HTMLResponse:
         .agg(rows=("symbol", "size"), symbols=("symbol", "nunique"), first=("ts", "min"), last=("ts", "max"))
         .reset_index()
     )
+    # Chỉ hiển thị sự cố của nguồn đang dùng (app chạy neo-only) — tránh trộn dòng mock.
+    quality = quality[quality["source"].isin(set(sources))].reset_index(drop=True)
+    coverage_dates = coverage["trade_date"].astype(str).tolist()
+    quality_dates = set(quality["trade_date"].astype(str))
+    quality_gap_dates = [d for d in coverage_dates if d not in quality_dates]
     flag_counts = (
         snaps["q_flags"].fillna("").str.get_dummies(sep=",").sum().to_dict()
         if len(snaps)
@@ -411,6 +500,12 @@ async def home(request: Request) -> HTMLResponse:
     )
     age_seconds = (now_vn() - last_ts).total_seconds()
     connection = collector_status.get("connected")
+    median_cost_val = eligible["cost_p50_bps"].median() if len(eligible) else None
+    median_cost_vnd = (
+        (capital / 1e6) * float(median_cost_val) / 10000.0
+        if median_cost_val is not None and pd.notna(median_cost_val)
+        else None
+    )
     context = _base_context(
         request,
         empty=False,
@@ -441,7 +536,8 @@ async def home(request: Request) -> HTMLResponse:
         ranking_chart=_json_figure(charts.scatter_score_cost(ranked)),
         eligible_count=len(eligible),
         ranked_count=len(ranked),
-        median_cost=_display(eligible["cost_p50_bps"].median()) if len(eligible) else "-",
+        median_cost=_display(median_cost_val),
+        median_cost_vnd=median_cost_vnd,
         beyond_count=int(ranked["gate_reasons"].str.contains("BEYOND_DEPTH").sum()),
         market_breadth=f"{int((changes > 0).sum())} / {int((changes < 0).sum())}",
         threshold=_display(thresholds.get("max_cost_p90_bps")),
@@ -457,9 +553,11 @@ async def home(request: Request) -> HTMLResponse:
         detail_pool=detail_pool,
         selected_side=side,
         forward_results=forward_results,
+        forward_horizon=forward_horizon,
         summary=summary,
         coverage=_table(coverage),
         quality=_table(quality),
+        quality_gap_dates=quality_gap_dates,
         sources_text=", ".join(sources),
         flag_counts=flag_counts,
         collector_status=collector_status,
@@ -470,3 +568,79 @@ async def home(request: Request) -> HTMLResponse:
         db_path=str(db),
     )
     return _render(request, context)
+
+
+@app.post("/api/forward-test")
+async def api_forward_test(request: Request) -> dict:
+    """Đánh giá lại Forward-test theo chu kỳ nắm giữ; trả JSON kèm HTML đã render."""
+    form = await request.form()
+    try:
+        horizon = _horizon_value(form.get("horizon", "1"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    db = db_path()
+    if not db.exists():
+        return {"horizon": horizon, "results": [], "html": "", "summary": {"n_runs": 0},
+                "message": "Chưa có dữ liệu."}
+    snaps = load_snaps(str(db), _db_signature(db))
+    if snaps.empty:
+        return {"horizon": horizon, "results": [], "html": "", "summary": {"n_runs": 0},
+                "message": "Chưa có dữ liệu."}
+    try:
+        cfg, _, _, _ = _form_config(form, load_config())
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Tham số không hợp lệ: {exc}") from exc
+
+    store = Store(db)
+    try:
+        picks = load_picks(store.conn)
+        benchmarks = load_benchmarks(store, cfg.get("forward_test", {}).get("benchmarks"))
+    finally:
+        store.close()
+
+    items = _forward_items(picks, snaps, cfg, horizon, benchmarks) if not picks.empty else []
+    ctx = {"forward_results": items, "summary": summarize_runs(items, cfg)}
+    html = templates.get_template("_forward_results.html").render(**ctx)
+    return _json_safe({"horizon": horizon, "results": _forward_public(items),
+                       "summary": ctx["summary"], "html": html})
+
+
+@app.get("/api/capacity-curve")
+def api_capacity_curve(
+    date: str | None = Query(None, description="YYYY-MM-DD (mặc định phiên gần nhất)"),
+    time: str | None = Query(None, description="HH:MM giờ VN"),
+) -> dict:
+    """Capacity Curve theo đúng ngày/giờ đang chọn. Chỉ gọi khi người dùng bấm nút."""
+    db = db_path()
+    if not db.exists():
+        raise HTTPException(status_code=404, detail="Chưa có dữ liệu.")
+    snaps = load_snaps(str(db), _db_signature(db))
+    if snaps.empty:
+        raise HTTPException(status_code=404, detail="Chưa có dữ liệu.")
+
+    cfg = load_config()
+    dates = sorted(snaps["trade_date"].dropna().astype(str).unique().tolist())
+    selected_date = date if date in dates else dates[-1]
+    raw_time = time or str(cfg["forward_test"]["decision_time"])
+    try:
+        selected_time = _time.fromisoformat(raw_time)
+    except ValueError:
+        selected_time = _time.fromisoformat(str(cfg["forward_test"]["decision_time"]))
+    as_of = pd.Timestamp(datetime.combine(_date.fromisoformat(selected_date), selected_time), tz=TZ_NAME)
+
+    curve = capacity_curve(snaps, cfg, as_of, capitals=CAPACITY_CAPITALS, top_n=CAPACITY_TOP_N)
+    rows = [
+        {
+            "capital_vnd": float(r.capital_vnd),
+            "capital_label": _capital_label(float(r.capital_vnd)),
+            "n_eligible": int(r.n_eligible),
+            "n_cost_high": int(r.n_cost_high),
+            "n_beyond_depth": int(r.n_beyond_depth),
+            "median_cost_p90_bps": None if pd.isna(r.median_cost_p90_bps) else float(r.median_cost_p90_bps),
+            "delta_cost_p90_bps": None if pd.isna(r.delta_cost_p90_bps) else float(r.delta_cost_p90_bps),
+            "top_symbols": list(r.top_symbols),
+        }
+        for r in curve.itertuples(index=False)
+    ]
+    return _json_safe({"as_of": as_of.isoformat(), "top_n": CAPACITY_TOP_N, "rows": rows})

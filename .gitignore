@@ -7,4 +7,7 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/raw/
+data/backup/
+data/*.jsonl
+data/*.csv
 *.egg-info/

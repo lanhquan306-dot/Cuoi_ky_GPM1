@@ -36,7 +36,8 @@ python main.py
 Nếu chưa có CSDL, trang chủ có nút **Tạo dữ liệu mô phỏng**.
 
 ## Quy trình với NEO API thật
-1. Điền `.env` (`NEO_ACCESS_TOKEN`, `NEO_WS_URL`, `NEO_REST_BASE_URL`); đăng ký IP của máy chạy thu thập.
+1. Điền `.env` (`NEO_ACCESS_TOKEN` — có thể đặt dưới tên `NEO_API_KEY`, `NEO_WS_URL`,
+   `NEO_REST_BASE_URL`, `NEO_AUTH_BASE_URL`); đăng ký IP của máy chạy thu thập.
 2. Điền `config/neo_connection.yaml` (xác thực, tin nhắn đăng ký) theo tài liệu NEO.
 3. `python scripts/probe_neo.py record --seconds 300` trong giờ giao dịch, rồi
    `python scripts/probe_neo.py analyze data/raw/probe.jsonl --ts-field <...> --symbol-field <...>`
@@ -44,7 +45,9 @@ Nếu chưa có CSDL, trang chủ có nút **Tạo dữ liệu mô phỏng**.
 4. Điền `config/neo_field_map.yaml` theo kết quả bước 3.
 5. Chạy `python scripts/run_collector.py --source neo --db data/execscreen.db` từ trước 09:00, suốt các phiên.
 6. Mỗi phiên tại giờ quyết định: `python scripts/freeze_picks.py --date YYYY-MM-DD`.
-7. Sau ≥ 1 phiên: `python scripts/evaluate_forward.py`; xem giao diện.
+7. Nạp close chỉ số để so sánh: `python scripts/load_benchmarks.py --fetch --days 10`
+   (DChart VNDirect; hoặc `--csv config/benchmarks.csv`, `--set ...`), cần đủ close ngày vào và ngày thoát.
+8. Sau ≥ 1 phiên: `python scripts/evaluate_forward.py`; xem giao diện.
 
 ## Cấu trúc
 ```
@@ -57,7 +60,7 @@ src/execscreen/
   ai/          nl_to_config (tùy chọn; kiểm schema; mặc định tắt)
   app/         main.py (FastAPI + Jinja2), templates/index.html, charts.py
 main.py         launcher mở trình duyệt
-scripts/       probe_neo, run_collector, make_demo_data, freeze_picks, evaluate_forward
+scripts/       probe_neo, run_collector, make_demo_data, freeze_picks, load_benchmarks, evaluate_forward
 tests/         46 test (công thức tính tay, chống nhìn trước, bất biến picks, chất lượng dữ liệu, giao diện)
 docs/          THIET_KE, METHODS, DATA_DICTIONARY, TEST_PLAN, KE_HOACH, kien_truc.png
 report/        BAO_CAO_KHUNG.md

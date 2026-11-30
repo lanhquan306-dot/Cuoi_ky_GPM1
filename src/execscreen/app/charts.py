@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from .ui_labels import FACTOR_LABELS, FACTOR_TIPS
+
 # Bảng màu / typography đồng bộ với giao diện Tailwind của index.html.
 FONT = "Inter, 'Segoe UI', system-ui, sans-serif"
 MONO = "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace"
@@ -122,11 +124,14 @@ def scatter_score_cost(ranked: pd.DataFrame) -> go.Figure:
 
 def contrib_bar(row: pd.Series) -> go.Figure:
     c = {k[len("contrib_"):]: v for k, v in row.items() if str(k).startswith("contrib_") and pd.notna(v)}
+    keys = list(c.keys())
+    labels = [FACTOR_LABELS.get(k, k) for k in keys]
+    tips = [FACTOR_TIPS.get(k, "") for k in keys]
     fig = go.Figure(
         go.Bar(
-            x=list(c.values()), y=list(c.keys()), orientation="h",
+            x=list(c.values()), y=labels, orientation="h", customdata=tips,
             marker=dict(color=[GREEN if v >= 0 else RED for v in c.values()], line=dict(width=0)),
-            hovertemplate="%{y}: %{x:+.3f}<extra></extra>",
+            hovertemplate="<b>%{y}</b><br>Đóng góp: %{x:+.3f}<br>%{customdata}<extra></extra>",
         )
     )
     fig.add_vline(x=0, line_width=1, line_color=AXIS)
@@ -172,12 +177,14 @@ def cost_timeseries(ts: pd.Series, cost: pd.Series, p50: float | None, p90: floa
             hovertemplate="%{x|%H:%M:%S}<br>%{y:,.1f} bps<extra></extra>",
         )
     )
-    for v, nm, col in ((p50, "P50", GREEN), (p90, "P90", RED)):
+    # Đặt P50 ở góc trên-phải và P90 ở góc dưới-phải để hai nhãn không đè lên cột/nhau.
+    for v, nm, col, pos in ((p50, "P50", GREEN, "top right"), (p90, "P90", RED, "bottom right")):
         if v is not None and np.isfinite(v):
             fig.add_hline(
                 y=v, line_dash="dash", line_width=1.5, line_color=col,
-                annotation_text=f" {nm} · {v:,.1f} bps", annotation_position="top left",
+                annotation_text=f" {nm} · {v:,.1f} bps", annotation_position=pos,
                 annotation_font=dict(family=MONO, size=10, color=col),
+                annotation_bgcolor="rgba(255,255,255,0.85)", annotation_borderpad=2,
             )
     _polish(
         fig, height=300, title="Chi phí vòng theo thời gian",

@@ -27,11 +27,18 @@ CREATE TABLE IF NOT EXISTS snapshots (
     UNIQUE(symbol, ts, source)
 );
 CREATE INDEX IF NOT EXISTS ix_snap_date_sym ON snapshots(trade_date, symbol, ts);
+CREATE INDEX IF NOT EXISTS idx_snapshots_symbol_ts ON snapshots(symbol, ts);
+CREATE INDEX IF NOT EXISTS idx_snapshots_ts ON snapshots(ts);
 CREATE TABLE IF NOT EXISTS quality_log (
     trade_date TEXT, source TEXT, issue TEXT, n INTEGER,
     PRIMARY KEY (trade_date, source, issue)
 );
 CREATE TABLE IF NOT EXISTS status (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS benchmarks (
+    symbol TEXT, trade_date TEXT, close REAL, source TEXT DEFAULT 'manual',
+    PRIMARY KEY (symbol, trade_date)
+);
+CREATE INDEX IF NOT EXISTS idx_benchmarks_date ON benchmarks(trade_date);
 CREATE TABLE IF NOT EXISTS picks (
     run_id TEXT, as_of TEXT, symbol TEXT, rank INTEGER, is_pick INTEGER,
     net_score REAL, comp_score REAL, cost_p90_bps REAL, capital REAL,
@@ -80,7 +87,7 @@ class Store:
         return self.insert_rows(recs)
 
     def read_snapshots(self, since: str | None = None, until: str | None = None,
-                       symbols: list[str] | None = None) -> pd.DataFrame:
+                       symbols: list[str] | None = None, source: str | None = None) -> pd.DataFrame:
         q, args = "SELECT * FROM snapshots WHERE 1=1", []
         if since:
             q += " AND trade_date >= ?"; args.append(since)
@@ -88,6 +95,8 @@ class Store:
             q += " AND trade_date <= ?"; args.append(until)
         if symbols:
             q += f" AND symbol IN ({','.join('?' for _ in symbols)})"; args += symbols
+        if source:
+            q += " AND source = ?"; args.append(source)
         df = pd.read_sql_query(q + " ORDER BY ts, symbol", self.conn, params=args)
         return normalize_frame(df)
 
@@ -121,6 +130,25 @@ class Store:
 
     def get_status(self) -> dict:
         return dict(self.conn.execute("SELECT k, v FROM status").fetchall())
+
+    # ---------- chuẩn so sánh (VN-Index, VN30) ----------
+    def upsert_benchmarks(self, rows: Iterable[dict]) -> int:
+        n = 0
+        for r in rows:
+            if r.get("symbol") is None or r.get("trade_date") is None or r.get("close") is None:
+                continue
+            self.conn.execute(
+                "INSERT INTO benchmarks (symbol, trade_date, close, source) VALUES (?,?,?,?) "
+                "ON CONFLICT(symbol, trade_date) DO UPDATE SET close=excluded.close, source=excluded.source",
+                (str(r["symbol"]).upper(), str(r["trade_date"])[:10], float(r["close"]),
+                 str(r.get("source", "manual"))))
+            n += 1
+        self.conn.commit()
+        return n
+
+    def read_benchmarks(self) -> pd.DataFrame:
+        return pd.read_sql_query(
+            "SELECT symbol, trade_date, close, source FROM benchmarks ORDER BY trade_date, symbol", self.conn)
 
 
 def normalize_frame(df: pd.DataFrame) -> pd.DataFrame:

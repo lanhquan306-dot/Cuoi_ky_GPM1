@@ -1,41 +1,36 @@
-# Ánh xạ tên trường NEO API -> tên trường chuẩn của ExecScreen.
-# CHƯA ĐIỀN: chạy `python scripts/probe_neo.py record` trong giờ giao dịch, xem danh sách trường
-# thực tế, rồi thay mỗi "TODO" bằng đường dẫn dạng a.b.c (hoặc a.0.b cho phần tử mảng).
-# Trường nào NEO không có thì để TODO hoặc xóa: hệ thống sẽ coi là thiếu dữ liệu (không đoán).
-
-symbol: TODO
+symbol: symbol
 ts: TODO
-ts_format: epoch_ms        # epoch_ms | epoch_s | iso | ymd_hms | hms
-price_scale: 1             # nếu API trả giá theo nghìn đồng thì đặt 1000
+ts_format: epoch_ms
+price_scale: 1
 volume_scale: 1
 value_scale: 1
 
-ref: TODO
-ceiling: TODO
-floor: TODO
-last: TODO
-open: TODO
-high: TODO
-low: TODO
-cum_volume: TODO
-cum_value: TODO
+ref: refPrice
+ceiling: ceilingPrice
+floor: floorPrice
+last: closePrice
+open: openPrice
+high: highPrice
+low: lowPrice
+cum_volume: totalTradingVolume
+cum_value: totalTradingValue
 
-bid1_p: TODO
-bid1_v: TODO
-bid2_p: TODO
-bid2_v: TODO
-bid3_p: TODO
-bid3_v: TODO
-ask1_p: TODO
-ask1_v: TODO
-ask2_p: TODO
-ask2_v: TODO
-ask3_p: TODO
-ask3_v: TODO
+bid1_p: bidPrice1
+bid1_v: bidVol1
+bid2_p: bidPrice2
+bid2_v: bidVol2
+bid3_p: bidPrice3
+bid3_v: bidVol3
+ask1_p: askPrice1
+ask1_v: askVol1
+ask2_p: askPrice2
+ask2_v: askVol2
+ask3_p: askPrice3
+ask3_v: askVol3
 
-fbuy_vol: TODO
-fsell_vol: TODO
-fbuy_val: TODO
-fsell_val: TODO
-room_cur: TODO
-room_total: TODO
+fbuy_vol: foreignBuyVolume
+fsell_vol: foreignSellVolume
+fbuy_val: foreignBuyValue
+fsell_val: foreignSellValue
+room_cur: foreignRemain
+room_total: foreignRoom

@@ -793,6 +793,9 @@
       .symbol-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .capital-presets { width: 100%; }
     }
+    .cell-sub { display: block; font-size: 10px; line-height: 1.2; color: #9db1c6; font-weight: 400; }
+    .mini-sub { display: block; font-size: 10.5px; line-height: 1.3; color: #93a7bc; margin-top: 2px; font-weight: 400; }
+    .quality-note { margin: 0 0 10px; font-size: 11px; line-height: 1.45; color: #7d8ea6; background: #f4f9ff; border: 1px solid #e2eefb; border-radius: 10px; padding: 8px 10px; }
     @media print {
       .app-sidebar, .mobile-bar, .sidebar-overlay { display: none !important; }
       .app-main { margin-left: 0; }
@@ -810,11 +813,11 @@
   'Hạng': 'Thứ hạng sau khi sắp xếp theo điểm ròng',
   'Mã': 'Mã cổ phiếu — bấm để chuyển sang tab Chi tiết mã',
   'Điểm 0-100': 'Điểm tổng hợp chuẩn hóa về thang 0-100',
-  'Điểm ròng': 'z(điểm yếu tố) − λ·z(chi phí P90)',
-  'Điểm yếu tố': 'Trung bình có trọng số của các yếu tố đã chuẩn hóa',
-  'Chi phí P50 (bps)': 'Trung vị chi phí vòng trong cửa sổ lọc',
-  'Chi phí P90 (bps)': 'Phân vị 90 chi phí vòng trong cửa sổ lọc',
-  'Độ phủ sổ lệnh (x vốn)': 'Khối lượng 3 mức sổ lệnh chia cho vốn lệnh (trung vị)',
+  'Điểm ròng': 'Điểm xếp hạng sau khi phạt chi phí thực thi P90; điểm yếu tố âm nhẹ vẫn có thể dương nếu chi phí rất thấp.',
+  'Điểm yếu tố': 'Điểm tín hiệu giá & khối lượng đã chuẩn hóa (z-score) so với toàn rổ; dương là tốt hơn trung bình rổ.',
+  'Chi phí P50 (bps)': 'Chi phí thực thi trung vị (trượt giá + phí + thuế) cho 1 vòng mua–bán trong cửa sổ lọc. 100 bps = 1%. Tiền thật ≈ Vốn × bps / 10.000.',
+  'Chi phí P90 (bps)': 'Chi phí thực thi ở phân vị 90% (kịch bản thanh khoản kém). Tiền thật ≈ Vốn × bps / 10.000.',
+  'Độ phủ sổ lệnh (x vốn)': 'Tổng giá trị 3 mức chờ khớp tốt nhất gấp bao nhiêu lần quy mô lệnh. < 2x: Sổ mỏng · 2x–10x: Vừa · > 10x: Dồi dào.',
   '% snapshot vượt độ sâu': 'Tỷ lệ snapshot mà lệnh vượt quá độ sâu 3 mức',
   'Vốn/GTGD TB (%)': 'Vốn lệnh so với giá trị giao dịch trung bình ngày',
   'RVOL': 'Khối lượng tương đối theo thời điểm trong phiên',
@@ -823,12 +826,20 @@
   'Lý do loại': 'Mã bị loại bởi bộ lọc cứng nào'
 } %}
 {% set FACTOR_LABELS = {
-  'mom_ref': 'Động lượng tham chiếu',
-  'range_pos': 'Vị trí trong biên độ phiên',
-  'rvol_tod': 'RVOL theo thời điểm',
-  'obi3': 'Mất cân bằng sổ lệnh 3 mức',
-  'range_pct': 'Biên độ phiên (%)',
+  'mom_ref': 'Động lượng vs tham chiếu',
+  'range_pos': 'Vị trí giá trong phiên',
+  'rvol_tod': 'Khối lượng tương đối theo giờ',
+  'obi3': 'Mất cân bằng sổ lệnh (3 mức)',
+  'range_pct': 'Biên độ giá phiên',
   'foreign_net': 'Khối ngoại ròng'
+} %}
+{% set FACTOR_TIPS = {
+  'mom_ref': 'Mức tăng/giảm phần trăm so với giá tham chiếu, phản ánh sức mạnh xu hướng ngắn hạn trong phiên.',
+  'range_pos': 'Vị trí giá hiện tại nằm gần đỉnh hay đáy phiên (0 = đáy, 1 = đỉnh). Giá sát đỉnh cho thấy lực giữ giá tốt.',
+  'rvol_tod': 'Tỷ lệ khối lượng khớp hiện tại so với trung bình cùng khung giờ các phiên trước. Giúp phát hiện dòng tiền đột biến sớm.',
+  'obi3': 'Chênh lệch khối lượng giữa 3 mức giá chờ mua và chờ bán tốt nhất. Giá trị dương thể hiện lực cầu chủ động áp đảo.',
+  'range_pct': 'Mức độ dao động giá (cao nhất - thấp nhất) trong phiên. Biên độ mở rộng thường đi kèm dòng tiền mạnh.',
+  'foreign_net': 'Giá trị mua ròng của khối ngoại trong phiên.'
 } %}
 {% set COVERAGE_LABELS = {
   'trade_date': 'Ngày', 'rows': 'Số dòng', 'symbols': 'Số mã',
@@ -838,16 +849,23 @@
 {% set ISSUE_LABELS = {
   'FUTURE_TS': 'Dấu thời gian tương lai', 'BAD_TS': 'Dấu thời gian lỗi', 'DUPLICATE': 'Bản ghi trùng',
   'OUT_OF_ORDER': 'Sai thứ tự thời gian', 'NEG_VALUE': 'Giá trị âm', 'NO_SYMBOL': 'Thiếu mã',
-  'NO_QUOTE': 'Thiếu chào mua/bán', 'NONCONT': 'Ngoài phiên liên tục', 'LATE': 'Dữ liệu trễ'
+  'NO_QUOTE': 'Thiếu chào mua/bán', 'NONCONT': 'Ngoài phiên liên tục', 'LATE': 'Dữ liệu trễ',
+  'OUT_OF_BAND': 'Giá ngoài biên trần/sàn', 'CROSSED_BOOK': 'Sổ lệnh chéo (mua ≥ bán)',
+  'CUM_DECREASE': 'Giá trị cộng dồn giảm', 'NO_DATA': 'Chưa có dữ liệu phiên kế tiếp'
 } %}
 {% set FLAG_LABELS = {
   'NO_QUOTE': 'Thiếu chào mua/bán', 'NONCONT': 'Ngoài phiên liên tục', 'LATE': 'Dữ liệu trễ',
   'FUTURE_TS': 'Dấu thời gian tương lai', 'DUPLICATE': 'Bản ghi trùng', 'BAD_TS': 'Dấu thời gian lỗi',
-  'OUT_OF_ORDER': 'Sai thứ tự', 'NEG_VALUE': 'Giá trị âm', 'NO_SYMBOL': 'Thiếu mã'
+  'OUT_OF_ORDER': 'Sai thứ tự', 'NEG_VALUE': 'Giá trị âm', 'NO_SYMBOL': 'Thiếu mã',
+  'OUT_OF_BAND': 'Giá ngoài biên trần/sàn', 'CROSSED_BOOK': 'Sổ lệnh chéo (mua ≥ bán)',
+  'CUM_DECREASE': 'Giá trị cộng dồn giảm'
 } %}
 {% set STATUS_LABELS = {
   'connected': 'Kết nối', 'last_msg_ts': 'Bản tin gần nhất', 'msgs': 'Số bản tin',
-  'source': 'Nguồn', 'last_error': 'Lỗi gần nhất'
+  'source': 'Nguồn', 'last_error': 'Lỗi gần nhất', 'error': 'Lỗi gần nhất', 'retry_in': 'Thử lại sau',
+  'received': 'Tin nhận được', 'accepted': 'Tin hợp lệ', 'rejected': 'Tin bị loại',
+  'avg_latency_ms': 'Độ trễ trung bình', 'packet_drop_rate': 'Tỷ lệ rơi gói (ước tính)',
+  'parse_errors': 'Tin không giải mã được', 'reconnects': 'Số lần nối lại'
 } %}
 
 {% if empty %}
@@ -980,7 +998,7 @@
             {% for name, spec in factors.items() %}
               <div class="weight-row">
                 <div class="weight-head">
-                  <span>{{ FACTOR_LABELS.get(name, name) }}</span>
+                  <span title="{{ FACTOR_TIPS.get(name, '') }}">{{ FACTOR_LABELS.get(name, name) }}</span>
                   <output for="weight-{{ loop.index }}">{{ "%.1f"|format(spec.weight) }}</output>
                 </div>
                 <input id="weight-{{ loop.index }}" type="range" min="0" max="3" step="0.1" name="weight__{{ name }}"
@@ -1118,9 +1136,15 @@
             <span class="mock-tag">MOCK</span>
           </div>
         {% else %}
+          {% set collector_live = collector_status is defined and collector_status.get('connected') == 'true' %}
           <div class="live-banner" style="margin-top:16px">
-            <span class="live-dot"></span>
-            <span style="font-weight:700;color:#0c8f72">LIVE · Nguồn {{ sources_text }}</span>
+            {% if collector_live %}
+              <span class="live-dot"></span>
+              <span style="font-weight:700;color:#0c8f72">LIVE · Nguồn {{ sources_text }}</span>
+            {% else %}
+              <span class="conn-dot is-off"></span>
+              <span style="font-weight:700;color:#b67a17">DỮ LIỆU THẬT · Nguồn {{ sources_text }} · bộ thu thập đang tạm dừng</span>
+            {% endif %}
             <span style="font-size:11.5px;color:#5b8f7f">Cập nhật gần nhất <span class="font-mono">{{ updated_at }}</span> theo giờ VN (UTC+7).</span>
           </div>
         {% endif %}
@@ -1150,7 +1174,10 @@
                   <span class="kpi-icon"><svg fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6 9 12.75l4.286-4.286a11.948 11.948 0 0 1 4.214 6.843L18.75 21"/></svg></span>
                 </div>
                 <p class="kpi-value">{{ median_cost }}<span class="unit">bps</span></p>
-                <p class="kpi-foot">trung vị trên mã đủ điều kiện</p>
+                <p class="kpi-foot">
+                  trung vị trên mã đủ điều kiện
+                  {% if median_cost_vnd is not none %}· ≈ {{ "%.2f"|format(median_cost_vnd) }} triệu VND / vòng mua–bán{% endif %}
+                </p>
               </div>
               <div class="kpi kpi-rose">
                 <div class="kpi-label">
@@ -1186,7 +1213,7 @@
                   <span class="conn-dot {{ 'is-on' if conn == 'true' else ('is-off' if conn == 'false' else 'is-unknown') }}"></span>
                   {{ connection_text }}
                 </p>
-                <p class="kpi-foot">nguồn {{ sources_text }}</p>
+                <p class="kpi-foot">nhịp tim bộ thu thập · nguồn {{ sources_text }}</p>
               </div>
             </div>
             <p class="kpi-note">
@@ -1199,7 +1226,7 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Xếp hạng cổ phiếu</h2>
-                <p class="panel-sub">Sắp xếp theo điểm ròng sau khi trừ chi phí thực thi ở đúng quy mô vốn.</p>
+                <p class="panel-sub">Sắp xếp theo điểm ròng sau khi trừ chi phí thực thi ở đúng quy mô vốn. Điểm ròng là điểm tương đối (z-score) sau khi thưởng/phạt theo chi phí của toàn rổ, nên mã có điểm yếu tố âm nhẹ vẫn có thể dương nếu chi phí thực thi rất thấp.</p>
               </div>
               <div class="panel-badges">
                 <span class="badge badge-slate">{{ ranked_count }} mã</span>
@@ -1283,6 +1310,15 @@
                                 <span class="text-slate-300">—</span>
                               {% endif %}
                             </td>
+                          {% elif column in ['Chi phí P50 (bps)', 'Chi phí P90 (bps)'] and cell and cell != '-' %}
+                            <td class="num whitespace-nowrap px-3 py-2 text-right font-mono text-[12px] text-slate-600">
+                              {{ cell }}<span class="cell-sub">≈ {{ "%.2f"|format(capital_m * (cell|float(0)) / 10000) }} tr VND</span>
+                            </td>
+                          {% elif column == 'Độ phủ sổ lệnh (x vốn)' and cell and cell != '-' %}
+                            {% set cov = cell|float(0) %}
+                            <td class="num whitespace-nowrap px-3 py-2 text-right font-mono text-[12px] text-slate-600">
+                              {{ cell }}<span class="cell-sub">{{ 'Sổ mỏng' if cov < 2 else ('Vừa' if cov <= 10 else 'Dồi dào') }}</span>
+                            </td>
                           {% else %}
                             <td class="num whitespace-nowrap px-3 py-2 text-right font-mono text-[12px] text-slate-600">{{ cell }}</td>
                           {% endif %}
@@ -1301,10 +1337,23 @@
             <div class="chart-card">
               <div class="chart-card-head">
                 <p>Biên hiệu quả — chi phí vs điểm</p>
-                <p class="chart-hint">Mỗi điểm là một mã · đường nét đứt vàng là biên Pareto</p>
+                <p class="chart-hint">Mỗi điểm là một mã · đường nét đứt tím là biên hiệu quả (Pareto)</p>
               </div>
               <div id="chart-ranking" class="chart w-full"></div>
               <script type="application/json" data-chart="chart-ranking">{{ ranking_chart | tojson }}</script>
+            </div>
+
+            <div class="chart-card" id="capacity-card">
+              <div class="chart-card-head">
+                <div>
+                  <p>Độ nhạy theo quy mô vốn (Capacity Curve)</p>
+                  <p class="chart-hint">Xếp hạng lại tại đúng thời điểm đang chọn cho 100 triệu / 1 tỷ / 5 tỷ. Chỉ tính khi bấm nút.</p>
+                </div>
+                <button type="button" id="capacity-run" class="btn-outline">Chạy so sánh (100tr / 1 tỷ / 5 tỷ)</button>
+              </div>
+              <div id="capacity-result" style="padding:8px 4px 6px">
+                <p class="chart-hint" style="margin:0">Chưa chạy so sánh. Bấm nút để tính theo ngày/giờ đang chọn ở sidebar.</p>
+              </div>
             </div>
           </section>
         </div>
@@ -1410,6 +1459,19 @@
                 <span class="k">Hiệu chỉnh ngưỡng</span>
                 <p>Phiên hiệu chỉnh: <span class="font-mono">{{ calibration_dates }}</span>. Các phiên sau dùng ngưỡng đã cố định.</p>
               </div>
+              <div class="info-card">
+                <span class="k">Chuẩn so sánh</span>
+                <p>VN-Index / VN30 lấy từ bảng <span class="font-mono">benchmarks</span> (nạp bằng <span class="font-mono">scripts/load_benchmarks.py --fetch</span>, DChart VNDirect) hoặc <span class="font-mono">config/benchmarks.csv</span>. So sánh theo close-to-close cùng giai đoạn nắm giữ.</p>
+              </div>
+            </div>
+
+            <div class="freeze-row">
+              <label class="field-label" for="horizon-select">Chu kỳ đánh giá</label>
+              <select id="horizon-select" form="controls" name="horizon" class="field" style="max-width:260px">
+                <option value="1" {% if forward_horizon == 1 %}selected{% endif %}>T+1 (Phiên kế tiếp)</option>
+                <option value="2.5" {% if forward_horizon == 2.5 %}selected{% endif %}>T+2.5 (13:30 ngày T+2)</option>
+              </select>
+              <span id="horizon-status" style="font-size:11px;color:#9db1c6"></span>
             </div>
 
             <div class="freeze-row">
@@ -1420,66 +1482,9 @@
               {% if eligible_count == 0 %}<span style="font-size:11px;color:#9db1c6">Cần ít nhất một mã đủ điều kiện để chốt.</span>{% endif %}
             </div>
 
-            {% if not forward_results %}
-              <div class="empty-hint">
-                Chưa có lần chốt nào. Có thể dùng <code>scripts/freeze_picks.py</code> để chốt mỗi phiên tại giờ cố định.
-              </div>
-            {% else %}
-              <div style="margin-top:14px">
-                {% for result in forward_results %}
-                  <div class="run-card">
-                    <div class="run-head">
-                      <span class="run-id">{{ result.run_id }}</span>
-                      <span class="badge {{ 'badge-green' if result.status == 'OK' else 'badge-amber' }}">{{ result.status }}</span>
-                    </div>
-                    {% if result.reason %}<p style="margin:6px 0 0;font-size:12px;color:#b67a17">{{ result.reason }}</p>{% endif %}
-                    {% if result.status == "OK" %}
-                      <div class="run-metrics">
-                        <div class="mini-stat">
-                          <span>Lợi suất ròng TB (top-N)</span>
-                          <p class="{{ 'pos' if result.mean_net_pick >= 0 else 'neg' }}">{{ "%.2f"|format(result.mean_net_pick * 100) }}%</p>
-                        </div>
-                        <div class="mini-stat">
-                          <span>Vượt trội vs mọi mã đủ điều kiện</span>
-                          <p class="{{ 'pos' if result.excess_vs_eligible >= 0 else 'neg' }}">{{ "%.2f"|format(result.excess_vs_eligible * 100) }}%</p>
-                        </div>
-                        <div class="mini-stat">
-                          <span>IC hạng</span>
-                          <p>{{ "%.2f"|format(result.rank_ic) }}</p>
-                        </div>
-                        <div class="mini-stat">
-                          <span>Hạng phần trăm vs chọn ngẫu nhiên</span>
-                          <p>{{ "%.0f"|format(result.random_pctile * 100) }}</p>
-                        </div>
-                      </div>
-                      <div id="chart-forward-{{ loop.index }}" class="chart mt-2 w-full"></div>
-                      <script type="application/json" data-chart="chart-forward-{{ loop.index }}">{{ result.chart | tojson }}</script>
-                    {% endif %}
-                  </div>
-                {% endfor %}
-              </div>
-            {% endif %}
-
-            {% if summary.get("n_runs") %}
-              <div class="summary-card">
-                <h3>Tổng hợp nhiều lần chốt</h3>
-                <div class="summary-grid">
-                  <div>
-                    <span>Số lần chốt đã đánh giá</span>
-                    <p>{{ summary.n_runs }}</p>
-                  </div>
-                  <div>
-                    <span>Vượt trội TB</span>
-                    <p class="{{ 'pos' if summary.mean_excess >= 0 else 'neg' }}">{{ "%.2f"|format(summary.mean_excess * 100) }}%</p>
-                  </div>
-                  <div>
-                    <span>Khoảng tin cậy 95% (bootstrap)</span>
-                    <p>[{{ "%.2f"|format(summary.ci95[0] * 100) }}%, {{ "%.2f"|format(summary.ci95[1] * 100) }}%]</p>
-                  </div>
-                </div>
-                <div class="caveat">{{ summary.caveat }}</div>
-              </div>
-            {% endif %}
+            <div id="forward-results">
+              {% include "_forward_results.html" %}
+            </div>
           </section>
         </div>
 
@@ -1526,6 +1531,13 @@
 
               <div>
                 <h3 class="subhead">Sự cố chất lượng đã ghi nhận</h3>
+                {% if quality_gap_dates %}
+                  <p class="quality-note">
+                    Các phiên có dữ liệu NEO nhưng chưa có bộ đếm sự cố (thu qua bộ giải mã thô, không qua bộ kiểm tra chất lượng):
+                    <span class="font-mono">{{ quality_gap_dates | join(', ') }}</span>.
+                    Bảng “Phủ dữ liệu theo ngày” là nguồn chuẩn cho biết NEO đã thu từ phiên nào; bảng dưới chỉ thống kê các phiên do bộ thu thập ghi nhận.
+                  </p>
+                {% endif %}
                 {% if quality.rows %}
                   <div class="table-shell small">
                     <div class="table-scroll">
@@ -1593,6 +1605,13 @@
                         <span class="badge mt-1.5 {{ 'badge-green' if value == 'true' else 'badge-red' }}">{{ 'Đang nhận tin' if value == 'true' else 'Đã dừng' }}</span>
                       {% elif key == 'last_error' %}
                         <span class="v is-err" title="{{ value }}">{{ value }}</span>
+                      {% elif key == 'avg_latency_ms' %}
+                        <span class="v">{{ value }} ms</span>
+                      {% elif key == 'packet_drop_rate' %}
+                        {% set rate = (value | float * 100) %}
+                        <span class="v {{ 'is-err' if rate >= 5 else '' }}">{{ '%.2f' | format(rate) }}%</span>
+                      {% elif key in ['reconnects', 'parse_errors', 'rejected'] %}
+                        <span class="v {{ 'is-err' if (value | int) > 0 else '' }}">{{ value }}</span>
                       {% else %}
                         <span class="v" title="{{ value }}">{{ value }}</span>
                       {% endif %}
@@ -1698,6 +1717,147 @@
         if (el.data && el.clientWidth > 0 && el.clientHeight > 0) Plotly.Plots.resize(el);
       }).observe(el);
     }
+  }
+
+  const controlsForm = document.getElementById("controls");
+
+  // ---- Forward-test: đổi chu kỳ -> gọi API, chỉ cập nhật vùng kết quả ----
+  const horizonSelect = document.getElementById("horizon-select");
+  const forwardResults = document.getElementById("forward-results");
+  const horizonStatus = document.getElementById("horizon-status");
+  const loadForward = async function () {
+    if (!horizonSelect || !forwardResults || !controlsForm) return;
+    horizonSelect.disabled = true;
+    if (horizonStatus) horizonStatus.textContent = "Đang đánh giá lại…";
+    try {
+      const fd = new FormData(controlsForm);
+      fd.set("horizon", horizonSelect.value);
+      const resp = await fetch("/api/forward-test", {
+        method: "POST",
+        body: fd,
+        headers: { "Accept": "application/json" }
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+      forwardResults.innerHTML = data.html || "";
+      renderCharts(forwardResults);
+      if (horizonStatus) {
+        horizonStatus.textContent = data.message || ("Đã cập nhật " + (data.horizon === 2.5 ? "T+2.5" : "T+1"));
+      }
+    } catch (err) {
+      if (horizonStatus) horizonStatus.textContent = "Lỗi: " + err.message;
+    } finally {
+      horizonSelect.disabled = false;
+    }
+  };
+  if (horizonSelect) horizonSelect.addEventListener("change", loadForward);
+
+  // ---- Capacity Curve: chỉ tính khi bấm nút ----
+  const capButton = document.getElementById("capacity-run");
+  const capBox = document.getElementById("capacity-result");
+  const capCache = new Map();
+  const makeCell = function (text, className) {
+    const td = document.createElement("td");
+    td.className = className;
+    td.textContent = text;
+    return td;
+  };
+  const renderCapacity = function (data) {
+    capBox.innerHTML = "";
+    if (!data.rows || !data.rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "chart-hint";
+      empty.style.margin = "0";
+      empty.textContent = "Không có dữ liệu để so sánh.";
+      capBox.appendChild(empty);
+      return;
+    }
+    const note = document.createElement("p");
+    note.className = "chart-hint";
+    note.style.margin = "0 0 8px";
+    note.textContent = "Tại " + data.as_of.slice(0, 16).replace("T", " ") +
+      " · Top " + data.top_n + " mã theo điểm ròng ở mỗi mức vốn";
+    capBox.appendChild(note);
+
+    const shell = document.createElement("div");
+    shell.className = "table-shell small";
+    const scroll = document.createElement("div");
+    scroll.className = "table-scroll";
+    const table = document.createElement("table");
+    table.className = "w-full text-[12px]";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    const headers = ["Quy mô vốn", "Số mã đạt chuẩn", "Bị loại do chi phí cao",
+      "Vượt độ sâu 3 mức", "Trung vị chi phí P90", "Top mã"];
+    headers.forEach(function (label, idx) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.className = "whitespace-nowrap px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500 " +
+        (idx >= 1 && idx <= 4 ? "text-right" : "text-left");
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const row of data.rows) {
+      const tr = document.createElement("tr");
+      tr.appendChild(makeCell(row.capital_label, "whitespace-nowrap px-3 py-2 font-mono font-semibold text-slate-700"));
+      tr.appendChild(makeCell(String(row.n_eligible), "num whitespace-nowrap px-3 py-2 text-right font-mono text-slate-700"));
+      tr.appendChild(makeCell(String(row.n_cost_high), "num whitespace-nowrap px-3 py-2 text-right font-mono text-slate-700"));
+      tr.appendChild(makeCell(String(row.n_beyond_depth), "num whitespace-nowrap px-3 py-2 text-right font-mono text-slate-700"));
+      let median = "—";
+      if (row.median_cost_p90_bps !== null && row.median_cost_p90_bps !== undefined) {
+        median = row.median_cost_p90_bps.toFixed(1) + " bps";
+        const delta = row.delta_cost_p90_bps;
+        if (delta !== null && delta !== undefined) {
+          median += " (" + (delta >= 0 ? "+" : "") + delta.toFixed(1) + ")";
+        }
+      }
+      tr.appendChild(makeCell(median, "num whitespace-nowrap px-3 py-2 text-right font-mono text-slate-700"));
+      const tops = row.top_symbols && row.top_symbols.length ? row.top_symbols.join(", ") : "—";
+      tr.appendChild(makeCell(tops, "px-3 py-2 font-mono text-slate-600"));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    scroll.appendChild(table);
+    shell.appendChild(scroll);
+    capBox.appendChild(shell);
+  };
+  if (capButton && capBox) {
+    capButton.addEventListener("click", async function () {
+      const fd = controlsForm ? new FormData(controlsForm) : null;
+      const qDate = fd ? String(fd.get("date") || "") : "";
+      const qTime = fd ? String(fd.get("time") || "") : "";
+      const key = qDate + "|" + qTime;
+      if (capCache.has(key)) {
+        renderCapacity(capCache.get(key));
+        return;
+      }
+      const original = capButton.textContent;
+      capButton.disabled = true;
+      capButton.textContent = "Đang tính…";
+      capBox.innerHTML = '<p class="chart-hint" style="margin:0">Đang xếp hạng lại cho 3 mức vốn…</p>';
+      try {
+        const url = "/api/capacity-curve?date=" + encodeURIComponent(qDate) + "&time=" + encodeURIComponent(qTime);
+        const resp = await fetch(url, { headers: { "Accept": "application/json" } });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        capCache.set(key, data);
+        renderCapacity(data);
+      } catch (err) {
+        capBox.innerHTML = "";
+        const p = document.createElement("p");
+        p.className = "chart-hint";
+        p.style.margin = "0";
+        p.textContent = "Không tính được: " + err.message;
+        capBox.appendChild(p);
+      } finally {
+        capButton.disabled = false;
+        capButton.textContent = original;
+      }
+    });
   }
 
   // ---- Sidebar mobile ----

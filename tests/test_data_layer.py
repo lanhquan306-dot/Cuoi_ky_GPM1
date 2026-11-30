@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import sqlite3
 from datetime import datetime
@@ -14,7 +15,7 @@ from execscreen.neo_api.auth import MissingCredentials, TokenProvider, mask
 from execscreen.neo_api.field_map import FieldMapper, ParseError, StateMerger, dig, parse_ts
 from execscreen.neo_api.models import Snapshot
 from execscreen.neo_api.ratelimit import TokenBucket
-from execscreen.neo_api.stream import NeoStreamClient, backoff_delays
+from execscreen.neo_api.stream import NeoStreamClient, backoff_delays, check_raw_log_path
 from execscreen.timeutil import TZ, SessionCalendar
 
 
@@ -100,6 +101,32 @@ def test_collector_end_to_end_stores_deduplicated_rows(tmp_path, mock_df, cfg):
     st.close()
 
 
+def test_collector_attributes_quality_to_each_day(tmp_path, cfg):
+    from execscreen.data.storage import Store
+    st = Store(tmp_path / "q.db")
+
+    async def two_days():
+        yield snap("AAA", T(10, 0, day=20))
+        yield snap("AAA", T(10, 1, day=20))
+        yield snap("AAA", T(10, 0, day=23))
+        yield snap("AAA", T(10, 0, day=23))      # trùng giờ -> DUPLICATE thuộc ngày 23
+        yield snap("AAA", T(10, 1, day=23))
+
+    chk = QualityChecker(SessionCalendar.from_config(cfg), check_future=False)
+    asyncio.run(run_collector(two_days(), st, chk, interval_s=60, heartbeat_every=2))
+    q = st.read_quality()
+
+    def total(day, issue):
+        return int(q[(q.trade_date == day) & (q["issue"] == issue)]["n"].sum())
+
+    # Số đếm được gán đúng ngày, KHÔNG dồn hết vào ngày cuối.
+    assert total("2026-11-20", "ACCEPTED") == 2
+    assert total("2026-11-23", "ACCEPTED") == 2
+    assert total("2026-11-20", "DUPLICATE") == 0
+    assert total("2026-11-23", "DUPLICATE") == 1
+    st.close()
+
+
 def test_collector_records_failure_status(tmp_path, cfg):
     from execscreen.data.storage import Store
     st = Store(tmp_path / "f.db")
@@ -126,6 +153,14 @@ def test_storage_roundtrip_and_dedupe(store, mock_df):
     np.testing.assert_allclose(back.sort_values(["ts", "symbol"])["last"].to_numpy(),
                                part.sort_values(["ts", "symbol"])["last"].to_numpy())
     assert store.sources() == ["mock"]
+
+
+def test_read_snapshots_filters_source(store, mock_df):
+    store.insert_frame(mock_df.head(20))
+    store.insert_frame(mock_df.head(3).assign(source="neo"))
+    neo = store.read_snapshots(source="neo")
+    assert len(neo) == 3 and set(neo["source"]) == {"neo"}
+    assert set(store.read_snapshots()["source"]) == {"mock", "neo"}
 
 
 # ---------- ánh xạ trường NEO / gộp tin từng phần ----------
@@ -174,6 +209,37 @@ def test_stream_client_survives_bad_messages():
     assert max(seq) <= 8 * 1.2 and seq[3] > seq[0]
 
 
+def test_stream_raw_log_rotates_by_day(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    c = NeoStreamClient("wss://x", TokenProvider(), FieldMapper(MAP), ["ACB"],
+                        {"subscribe_template": "{}", "auth_header": "A", "auth_scheme": "B"})
+    c._write_raw(b"\x03aaa", now=T(23, 59, day=20))
+    c._write_raw(b"\x03bbb", now=T(0, 1, day=21))
+    c._close_raw()
+
+    p20 = tmp_path / "data" / "ws_raw_20261120.jsonl"
+    p21 = tmp_path / "data" / "ws_raw_20261121.jsonl"
+    assert p20.exists() and p21.exists()
+    lines20 = p20.read_text(encoding="utf-8").splitlines()
+    lines21 = p21.read_text(encoding="utf-8").splitlines()
+    assert len(lines20) == 1 and len(lines21) == 1
+    r20, r21 = json.loads(lines20[0]), json.loads(lines21[0])
+    assert r20["fmt"] == r21["fmt"] == "bin"
+    assert r20["data"] == base64.b64encode(b"\x03aaa").decode("ascii")
+    assert r21["data"] == base64.b64encode(b"\x03bbb").decode("ascii")
+    assert c.out_path.endswith("ws_raw_20261121.jsonl")
+
+
+def test_raw_log_path_must_not_collide_with_client_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    with pytest.raises(ValueError, match="raw-log"):
+        check_raw_log_path("data/ws_raw_20261123.jsonl")
+    with pytest.raises(ValueError):
+        check_raw_log_path(str(tmp_path / "data" / "ws_raw_20261123_am.jsonl"))
+    check_raw_log_path(str(tmp_path / "data" / "raw" / "payload.log"))
+
+
 # ---------- giới hạn tần suất & xác thực ----------
 def test_token_bucket_never_exceeds_rate():
     clock = {"t": 0.0}
@@ -193,7 +259,8 @@ def test_token_bucket_never_exceeds_rate():
 
 def test_auth(monkeypatch):
     import base64
-    monkeypatch.delenv("NEO_ACCESS_TOKEN", raising=False)
+    for k in ("NEO_ACCESS_TOKEN", "NEO_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
     with pytest.raises(MissingCredentials):
         TokenProvider().get()
     body = base64.urlsafe_b64encode(json.dumps({"exp": 2_000_000_000}).encode()).decode().rstrip("=")
@@ -202,6 +269,29 @@ def test_auth(monkeypatch):
     monkeypatch.setenv("NEO_ACCESS_TOKEN", "abcdefghij")
     assert TokenProvider().get() == "abcdefghij"
     assert "abcdefghij" not in mask("abcdefghij") and mask("") == "***"
+
+
+def _client():
+    return NeoStreamClient("wss://x", TokenProvider(env_var="NOPE", alias_env_vars=()),
+                           FieldMapper({}), [], {})
+
+
+def test_stream_decodes_binary_frame_live(monkeypatch):
+    import execscreen.neo_api.stream as stream
+    monkeypatch.setattr(stream, "decode_packet", lambda raw: {
+        "symbol": "acb", "last": 24670.0, "bid1_p": 24660.0, "bid1_v": 100.0,
+        "ask1_p": 24680.0, "ask1_v": 200.0, "cum_volume": 1000.0})
+    c = _client()
+    snap = c._handle(b"\x03binary")
+    assert snap is not None and snap.symbol == "ACB"
+    assert snap.values["last"] == 24670.0 and snap.values["bid1_p"] == 24660.0
+    assert c.parse_errors == 0
+
+
+def test_stream_binary_garbage_is_counted_not_raised():
+    c = _client()
+    assert c._handle(b"\x03garbage") is None
+    assert c.parse_errors == 1
 
 
 # ---------- AI tùy chọn: kiểm tra đầu ra ----------

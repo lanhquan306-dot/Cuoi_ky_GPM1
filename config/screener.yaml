@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ExecScreen - cấu hình toàn bộ bộ lọc. Mọi tham số chỉnh ở đây, KHÔNG sửa trong mã.
 # Giá trị mặc định là "giá trị khởi điểm có lý luận", chưa được tối ưu trên dữ liệu.
 # Các mục có ghi KIỂM TRA LẠI phải đối chiếu với quy định/biểu phí hiện hành.
@@ -16,8 +16,11 @@ sessions:                            # HOSE - KIỂM TRA LẠI giờ giao dịch
   continuous: [["09:15", "11:30"], ["13:00", "14:30"]]
   atc: ["14:30", "14:45"]
 
-fees:                                # đơn vị bps (1 bps = 0.01%) - KIỂM TRA LẠI biểu phí VPBankS
-  buy_bps: 15
+fees:                                # đơn vị bps (1 bps = 0.01%). Biểu phí cấu hình được, không hard-code.
+  provider: VPBANKS                  # tên biểu phí đang áp dụng (xem presets bên dưới)
+  presets:                           # giá trị dự phòng khi chưa có khối fees.* tương ứng
+    VPBANKS: {buy_bps: 15, sell_bps: 15, sell_tax_bps: 10}   # 0,15%/chiều + thuế bán 0,1%
+  buy_bps: 15                        # cập nhật theo hợp đồng/biểu phí VPBankS hiện hành
   sell_bps: 15
   sell_tax_bps: 10                   # thuế bán chứng khoán 0,1%
 
@@ -43,8 +46,9 @@ gates:                               # bộ lọc cứng: không đạt thì kh�
   max_beyond_depth_share: 0.5        # tỷ lệ snapshot mà lệnh vượt độ sâu 3 mức
 
 factors:                             # direction: +1 điểm càng cao càng tốt, -1 ngược lại
-  mom_ref:        {enabled: true,  weight: 1.0, direction: 1}
-  range_pos:      {enabled: true,  weight: 1.0, direction: 1}
+  # mom_ref + range_pos cùng đo "sức mạnh trong phiên" và tương quan cao; chia đôi trọng số nhóm.
+  mom_ref:        {enabled: true,  weight: 0.5, direction: 1}
+  range_pos:      {enabled: true,  weight: 0.5, direction: 1}
   rvol_tod:       {enabled: true,  weight: 1.0, direction: 1, min_sessions: 3}
   obi3:           {enabled: true,  weight: 1.0, direction: 1, window_minutes: 10}
   range_pct:      {enabled: true,  weight: 0.5, direction: 1}
@@ -58,10 +62,11 @@ scoring:
 
 forward_test:
   top_n: 5
-  decision_time: "10:00"
+  decision_time: "14:00"
   entry_delay_seconds: 60            # >= độ trễ P95 đo được từ probe_neo.py
   horizons_sessions: [1]
   calibration_sessions: 4            # các phiên đầu dùng để cố định ngưỡng, không dùng để đánh giá
   random_baseline_draws: 2000
   bootstrap_draws: 5000
   seed: 42
+  benchmarks: [VNINDEX, VN30]        # đọc bảng benchmarks trong SQLite, dự phòng config/benchmarks.csv

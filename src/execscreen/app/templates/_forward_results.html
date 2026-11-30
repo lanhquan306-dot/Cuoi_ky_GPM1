@@ -1,0 +1,78 @@
+{% if not forward_results %}
+  <div class="empty-hint">
+    Chưa có lần chốt nào. Có thể dùng <code>scripts/freeze_picks.py</code> để chốt mỗi phiên tại giờ cố định.
+  </div>
+{% else %}
+  <div style="margin-top:14px">
+    {% for result in forward_results %}
+      <div class="run-card">
+        <div class="run-head">
+          <span class="run-id">{{ result.run_id }}</span>
+          <span class="badge {{ 'badge-green' if result.status == 'OK' else 'badge-amber' }}">{{ result.status }}</span>
+        </div>
+        {% if result.reason %}<p style="margin:6px 0 0;font-size:12px;color:#b67a17">{{ result.reason }}</p>{% endif %}
+        {% if result.status == "OK" %}
+          <div class="run-metrics">
+            <div class="mini-stat">
+              <span>Lợi suất ròng TB (top-N)</span>
+              <p class="{{ 'pos' if result.mean_net_pick >= 0 else 'neg' }}">{{ "%.2f"|format(result.mean_net_pick * 100) }}%</p>
+            </div>
+            <div class="mini-stat">
+              <span>Vượt trội vs mọi mã đủ điều kiện</span>
+              <p class="{{ 'pos' if result.excess_vs_eligible >= 0 else 'neg' }}">{{ "%.2f"|format(result.excess_vs_eligible * 100) }}%</p>
+            </div>
+            <div class="mini-stat">
+              <span title="Tương quan hạng giữa điểm số và lợi suất thực tế. Dương càng lớn cho thấy mô hình xếp hạng càng đúng hướng.">IC hạng</span>
+              <p>{{ "%.2f"|format(result.rank_ic) }}</p>
+              <span class="mini-sub">{{ "> 0.05: Tín hiệu tích cực" if result.rank_ic > 0.05 else ("≤ 0: Chưa rõ tín hiệu" if result.rank_ic <= 0 else "0–0.05: Tín hiệu yếu") }}</span>
+            </div>
+            <div class="mini-stat">
+              <span title="So sánh cách chọn của mô hình với việc bốc ngẫu nhiên cùng số mã.">Hạng phần trăm vs chọn ngẫu nhiên</span>
+              <p>{{ "%.0f"|format(result.random_pctile * 100) }}%</p>
+              <span class="mini-sub">Vượt {{ "%.0f"|format(result.random_pctile * 100) }}% cách chọn ngẫu nhiên</span>
+            </div>
+            {% for b in result.get('benchmarks', []) %}
+              <div class="mini-stat">
+                <span>Vượt {{ b.symbol }} cùng kỳ</span>
+                <p class="{{ 'pos' if b.excess_vs_benchmark >= 0 else 'neg' }}">{{ "%+.2f"|format(b.excess_vs_benchmark * 100) }}%</p>
+              </div>
+            {% endfor %}
+          </div>
+          <div id="chart-forward-{{ loop.index }}" class="chart mt-2 w-full"></div>
+          <script type="application/json" data-chart="chart-forward-{{ loop.index }}">{{ result.chart | tojson }}</script>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% if summary.get("n_runs") %}
+  <div class="summary-card">
+    <h3>Tổng hợp nhiều lần chốt</h3>
+    <div class="summary-grid">
+      <div>
+        <span>Số lần chốt đã đánh giá</span>
+        <p>{{ summary.n_runs }}</p>
+      </div>
+      <div>
+        <span>Vượt trội TB</span>
+        <p class="{{ 'pos' if summary.mean_excess >= 0 else 'neg' }}">{{ "%.2f"|format(summary.mean_excess * 100) }}%</p>
+      </div>
+      <div>
+        <span title="Khoảng tin cậy bootstrap 95% của mức vượt trội trung bình; mẫu nhỏ cho khoảng rất rộng.">Khoảng tin cậy 95% (bootstrap)</span>
+        {% if summary.n_runs < 2 or summary.ci95[0] != summary.ci95[0] or summary.ci95[1] != summary.ci95[1] %}
+          <p class="mini-sub">Chưa đủ mẫu (cần ≥ 2 kỳ chốt)</p>
+        {% else %}
+          <p>[{{ "%.2f"|format(summary.ci95[0] * 100) }}%, {{ "%.2f"|format(summary.ci95[1] * 100) }}%]</p>
+        {% endif %}
+      </div>
+    </div>
+    {% if summary.get('benchmark_excess') %}
+      <div class="caveat">
+        Vượt chuẩn trung bình:
+        {% for sym, val in summary.benchmark_excess.items() %}{{ sym }} {{ "%+.2f"|format(val * 100) }}%{% if not loop.last %} · {% endif %}{% endfor %}
+      </div>
+    {% endif %}
+    <div class="caveat">{{ summary.caveat }}</div>
+  </div>
+{% endif %}
