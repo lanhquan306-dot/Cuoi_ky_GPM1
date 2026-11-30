@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import date, datetime, time
 from datetime import date as _date, time as _time
@@ -67,7 +68,17 @@ def _db_signature(path: Path) -> float:
 
 
 def _real_source(store: Store) -> str | None:
-    """Chỉ đọc NEO khi có dữ liệu thật; DB demo thuần mock vẫn đọc mock để giao diện có dữ liệu."""
+    """Chọn nguồn đọc theo biến môi trường EXECSCREEN_SOURCE (auto | neo | mock).
+
+    - auto (mặc định): ưu tiên NEO thật; DB thuần mock thì đọc mock để giao diện có dữ liệu.
+    - neo: chỉ đọc NEO (DB không có NEO thì giao diện trống, không tự lấy mock thay thế).
+    - mock: luôn đọc mock (xem giao diện khi gói chỉ có dữ liệu mô phỏng).
+    """
+    mode = os.environ.get("EXECSCREEN_SOURCE", "auto").strip().lower()
+    if mode == "mock":
+        return "mock"
+    if mode == "neo":
+        return "neo"
     return "neo" if "neo" in store.sources() else None
 
 

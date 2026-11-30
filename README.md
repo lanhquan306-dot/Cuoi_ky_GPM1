@@ -37,6 +37,16 @@ python main.py
 Ứng dụng FastAPI sẽ tự mở trình duyệt tại `http://127.0.0.1:8000/`. Dừng máy chủ bằng `Ctrl+C`.
 Nếu chưa có CSDL, trang chủ có nút **Tạo dữ liệu mô phỏng**.
 
+## Chọn nguồn dữ liệu (mock hay NEO thật)
+Mặc định (`auto`) giao diện **ưu tiên NEO thật** nếu CSDL có; nếu CSDL chỉ có mock thì đọc mock. Có thể ép nguồn rõ ràng:
+```bash
+python main.py --source neo     # chỉ đọc NEO thật (DB không có NEO thì giao diện trống, không lấy mock thay thế)
+python main.py --source mock    # luôn đọc dữ liệu mô phỏng (để xem giao diện khi chưa có dữ liệu thật)
+python main.py --source auto    # mặc định: ưu tiên NEO, không có thì mock
+```
+Tương đương đặt biến môi trường `EXECSCREEN_SOURCE=auto|neo|mock` (hoặc trong `.env`). Dữ liệu mock luôn hiện cảnh báo đỏ.
+Gói nộp kèm `data/execscreen.db` (đã lọc bỏ mock, chỉ còn NEO thật) sẽ tự chọn `neo` khi chạy `python main.py`.
+
 ## Quy trình với NEO API thật
 1. Điền `.env` (`NEO_ACCESS_TOKEN` — có thể đặt dưới tên `NEO_API_KEY`, `NEO_WS_URL`,
    `NEO_REST_BASE_URL`, `NEO_AUTH_BASE_URL`); đăng ký IP của máy chạy thu thập.
