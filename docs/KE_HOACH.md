@@ -25,7 +25,7 @@ cốt lõi (≤ 50/100). Vì vậy phải xin giảng viên hướng dẫn sớm
 | 1. Vấn đề và giá trị | 15 | Bộ lọc nhận biết chi phí ở quy mô vốn người dùng (`THIET_KE.md` §1) | Báo cáo mục 2; demo thay đổi vốn → thứ hạng đổi |
 | 2. Khai thác NEO API, kỹ thuật dữ liệu | 20 | WebSocket có lưu trữ; ≥ 3 trường (giá, sổ lệnh 3 mức, KL, nước ngoài, room); múi giờ UTC+7; kiểm tra chất lượng; token bucket 5 req/s; tái lập qua README | `probe_neo` log, bảng `quality_log`, từ điển dữ liệu |
 | 3. Phương pháp tài chính, chiều sâu | 20 | Chi phí thực thi duyệt sổ lệnh; yếu tố có lý luận; ngưỡng từ phân phối; độ nhạy; forward-test không nhìn trước | `METHODS.md`, kết quả độ nhạy và forward-test |
-| 4. Chất lượng kỹ thuật | 20 | Mô-đun hóa (neo_api/data/finance/analytics/app); log, xử lý lỗi; `.env.example`; 46 test | Cấu trúc mã, `pytest` |
+| 4. Chất lượng kỹ thuật | 20 | Mô-đun hóa (neo_api/data/finance/analytics/app); log, xử lý lỗi; `.env.example`; 75 test | Cấu trúc mã, `pytest` |
 | 5. Sản phẩm và trải nghiệm | 10 | 5 tab; đủ yêu cầu giao diện Mục 6; trạng thái rỗng/lỗi | Ảnh chụp, video |
 | 6. Kiểm thử, kiểm chứng | 10 | `TEST_PLAN.md` A + B; báo cáo hạn chế trung thực | Bảng kết quả mục B |
 | 7. Tài liệu, báo cáo, trình bày | 5 | README, báo cáo, video; trích nguồn | Tệp nộp |

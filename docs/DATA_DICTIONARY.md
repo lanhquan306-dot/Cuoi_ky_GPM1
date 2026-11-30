@@ -52,4 +52,4 @@ NEG_VALUE, CUM_DECREASE, OUT_OF_BAND, CROSSED_BOOK (loại bỏ); NO_QUOTE, LATE
 
 ## Ánh xạ NEO → trường chuẩn
 Điền ở `config/neo_field_map.yaml` (đường dẫn dạng `a.b.0.c`; `price_scale`, `volume_scale`, `value_scale` để quy đổi đơn vị;
-`ts_format` = epoch_ms / epoch_s / iso / ymd_hms / hms). **Chưa điền** vì chưa xác minh được cấu trúc tin thật.
+`ts_format` = epoch_ms / epoch_s / iso / ymd_hms / hms). Đã điền phần lớn trường (giá, khối lượng, sổ lệnh, nước ngoài/room); trường `ts` còn `TODO` và cần xác nhận thêm bằng `probe_neo.py`.

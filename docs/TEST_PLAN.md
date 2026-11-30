@@ -1,6 +1,6 @@
 # Kế hoạch kiểm thử và kiểm chứng
 
-## A. Kiểm thử tự động (`pytest`, 46 test, ~9 giây)
+## A. Kiểm thử tự động (`pytest`, 75 test, ~9 giây)
 | Nhóm | Test tiêu biểu | Điều được kiểm chứng |
 |---|---|---|
 | Công thức tính tay | `test_walk_book_buy_two_levels_hand_calc`: Q = 100 triệu, ask 50.000×1.000 + 50.100×2.000, mid 49.950 → VWAP 50.050, trượt giá 20,02 bps, độ phủ 4× | Duyệt sổ lệnh đúng |

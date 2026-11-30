@@ -11,20 +11,22 @@ và **tự kiểm chứng** bộ lọc bằng forward-test giả lập có chố
 ## Trạng thái hiện tại (đọc kỹ)
 | Phần | Trạng thái |
 |---|---|
-| Lõi tài chính, chấm điểm, forward-test, lưu trữ, kiểm tra chất lượng, giao diện | Đã viết, **46 test tự động qua**, chạy được trên dữ liệu **mô phỏng** |
-| Kết nối NEO thật (`neo_api/stream.py`, `client.py`) | Đã viết khung (kết nối lại, giới hạn tần suất, xử lý lỗi) nhưng **chưa thử với máy chủ thật** |
-| Ánh xạ trường NEO (`config/neo_field_map.yaml`), thông số kết nối (`config/neo_connection.yaml`) | **Chưa điền** - phải làm sau khi chạy `scripts/probe_neo.py` với khóa thật |
+| Lõi tài chính, chấm điểm, forward-test, lưu trữ, kiểm tra chất lượng, giao diện | Đã viết, **75 test tự động qua**; đã chạy trên dữ liệu **NEO thật (6 phiên, ~791 nghìn snapshot)** và dữ liệu mô phỏng |
+| Kết nối NEO thật (`neo_api/stream.py`, `client.py`) | Đã kết nối máy chủ thật và thu được dữ liệu (6 phiên 20–30/11/2026); nên đo độ trễ P50/P95 và kiểm tra mất kết nối định kỳ |
+| Ánh xạ trường NEO (`config/neo_field_map.yaml`), thông số kết nối (`config/neo_connection.yaml`) | Giá/khối lượng/sổ lệnh/nước ngoài **đã điền**; trường thời gian `ts` còn `TODO` và vài trường cần xác nhận thêm bằng `probe_neo.py` |
 | Phí, giờ giao dịch, bước giá | Giá trị mặc định cần **đối chiếu** quy định/biểu phí hiện hành |
-| Dữ liệu thật nhiều phiên, kết quả forward-test thật | **Chưa có** - phải tự thu thập (xem `docs/KE_HOACH.md`) |
+| Dữ liệu thật nhiều phiên, kết quả forward-test thật | **Đã có** 6 phiên NEO thật (50 mã); forward-test mới **1 kỳ chốt đủ dữ liệu** — mẫu nhỏ, chưa kết luận thống kê (xem báo cáo mục 7) |
 
 Dữ liệu mô phỏng (`source = mock`) luôn bị giao diện cảnh báo đỏ; **không dùng làm bằng chứng trong báo cáo**.
+
+Ghi chú nguồn gốc: hai phiên đầu (20/11, 23/11) thu qua bộ giải mã thô (không có cờ chất lượng/bộ đếm sự cố); từ 25/11 trở đi qua bộ thu thập đầy đủ.
 
 ## Cài đặt
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env                                   # rồi điền khóa thật (không commit .env)
-pytest                                                 # 46 test
+pytest                                                 # 75 test
 ```
 
 ## Chạy thử nhanh với dữ liệu mô phỏng
@@ -61,9 +63,9 @@ src/execscreen/
   app/         main.py (FastAPI + Jinja2), templates/index.html, charts.py
 main.py         launcher mở trình duyệt
 scripts/       probe_neo, run_collector, make_demo_data, freeze_picks, load_benchmarks, evaluate_forward
-tests/         46 test (công thức tính tay, chống nhìn trước, bất biến picks, chất lượng dữ liệu, giao diện)
+tests/         75 test (công thức tính tay, chống nhìn trước, bất biến picks, chất lượng dữ liệu, giao diện)
 docs/          THIET_KE, METHODS, DATA_DICTIONARY, TEST_PLAN, KE_HOACH, kien_truc.png
-report/        BAO_CAO_KHUNG.md
+report/        BAO_CAO_KHUNG.md, BaoCao_ExecScreen.docx (báo cáo môn học)
 ```
 
 ## Giới hạn đã biết
